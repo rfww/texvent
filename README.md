@@ -54,7 +54,7 @@ huggingface-cli download nvidia/Cosmos-1.0-Prompt-Upsampler-12B-Text2World --loc
 
 ## Quick Start
 
-### Text-to-Event (core pipeline)
+### Text-to-Event (More detailes will be provided soon)
 
 ```bash
 # Single prompt
