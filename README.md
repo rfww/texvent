@@ -54,25 +54,16 @@ huggingface-cli download nvidia/Cosmos-1.0-Prompt-Upsampler-12B-Text2World --loc
 
 ## Quick Start
 
-### Text-to-Event (More detailes will be provided soon)
+### Text-to-Event
 
 ```bash
-# Single prompt
 PYTHONPATH=$(pwd) python cosmos1/models/diffusion/inference/text2event.py \
     --checkpoint_dir checkpoints \
     --diffusion_transformer_dir Cosmos-1.0-Diffusion-7B-Text2World \
     --prompt "A robot is dancing Irish dance in the factory." \
     --offload_prompt_upsampler \
-    --video_save_name my_first_event \
-    --video_save_folder outputs/demo
+    --video_save_name robot_evs \
 
-# Batch generation with NT-ImageNet prompts
-PYTHONPATH=$(pwd) python cosmos1/models/diffusion/inference/text2event.py \
-    --checkpoint_dir checkpoints \
-    --diffusion_transformer_dir Cosmos-1.0-Diffusion-7B-Text2World \
-    --batch_input_path prompts0.jsonl \
-    --offload_prompt_upsampler \
-    --video_save_folder outputs/nt_imagenet_batch_0
 ```
 
 For each input prompt, the pipeline generates:
