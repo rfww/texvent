@@ -1,70 +1,48 @@
-import os
+from pathlib import Path
 
-import numpy as np
 import cv2
-import torch
-import matplotlib.pyplot as plt
-from mpl_toolkits.mplot3d import Axes3D
 import numpy as np
-from tqdm import tqdm
-import matplotlib.image as mpimg
-import glob
 
 
-
-def event_img(tmp, height, width):
-    img = np.zeros(shape=(3, height, width), dtype=np.float32)
-    if len(tmp) !=0:
-        x, y, t, p = tmp[:,0],tmp[:,1],tmp[:,2],tmp[:,3]
-        # x, y, t, p = tmp['x'], tmp['y'], tmp['t'], tmp['p'].astype(np.uint8)
-        for i in range(len(x)):
-            if (p[i] > 0):
-                img[:,int(y[i]),int(x[i])]=[1,0, 0]
-            else:
-                img[:,int(y[i]),int(x[i])]=[0,0, 1]
-        img = img.transpose(1, 2, 0)
-    return np.uint8(img * 255)
-
+def event_img(events, height, width):
+    """Render the latest event at each pixel. OpenCV stores blue first."""
+    image = np.zeros((height, width, 3), dtype=np.uint8)
+    if len(events):
+        x, y = events[:, :2].astype(np.intp).T
+        if (x < 0).any() or (x >= width).any() or (y < 0).any() or (y >= height).any():
+            raise ValueError("Packet coordinates exceed the specified video size.")
+        last = np.full((height, width), -1, dtype=np.intp)
+        np.maximum.at(last, (y, x), np.arange(len(events)))
+        active = last >= 0
+        image[active] = np.where(events[last[active], 3:4] > 0, [255, 0, 0], [0, 0, 255])
+    return image
 
 
-
-
-
-def E2VID(path, video_name):
-    # height, width = 1080, 1920
-    height, width = 704, 1280
-    # fps = 30
-    fps = 24
-
-    fourcc = cv2.VideoWriter_fourcc(*'mp4v')  
-    video = cv2.VideoWriter(video_name, fourcc, fps, (width, height))
-    for files in tqdm(sorted(glob.glob(path+"/*.npz"))):
-        events = np.load(files, allow_pickle=True)['event_data']
-        frame = event_img(events, height, width)
-        video.write(frame)
-
-    video.release()
+def E2VID(path, video_name, *, width=1280, height=704, fps=24):
+    """Render one frame per NPZ packet, including black frames for empty packets."""
+    files = sorted(Path(path).glob("*.npz"))
+    if not files:
+        raise FileNotFoundError(f"No event packets found in {path}")
+    Path(video_name).parent.mkdir(parents=True, exist_ok=True)
+    writer = cv2.VideoWriter(str(video_name), cv2.VideoWriter_fourcc(*"mp4v"), fps, (width, height))
+    try:
+        if not writer.isOpened():
+            raise OSError(f"Cannot open video writer for {video_name}")
+        for file in files:
+            with np.load(file, allow_pickle=False) as packet:
+                writer.write(event_img(packet["event_data"], height, width))
+    finally:
+        writer.release()
 
 
 if __name__ == "__main__":
-    path = r"./generate/simu/ostrich"
-    save_path = "generate/"
-    video_name = os.path.join(save_path, "ostrich.mp4")
-    if not os.path.exists(save_path):
-        os.makedirs(save_path)
+    import argparse
 
-    # height, width = 1080, 1920
-    height, width = 704, 1280
-    # fps = 30
-    fps = 24
-
-
-    fourcc = cv2.VideoWriter_fourcc(*'mp4v')  
-    video = cv2.VideoWriter(video_name, fourcc, fps, (width, height))
-
-    for files in tqdm(os.listdir(path)):
-        events = np.load(os.path.join(path, files), allow_pickle=True)['event_data']
-        frame = event_img(events, height, width)
-        video.write(frame)
-    video.release()
-
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("packets", type=Path)
+    parser.add_argument("video", type=Path)
+    parser.add_argument("--width", type=int, required=True)
+    parser.add_argument("--height", type=int, required=True)
+    parser.add_argument("--fps", type=float, required=True)
+    args = parser.parse_args()
+    E2VID(args.packets, args.video, width=args.width, height=args.height, fps=args.fps)

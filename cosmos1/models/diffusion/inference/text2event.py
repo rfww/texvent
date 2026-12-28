@@ -15,16 +15,20 @@
 
 import argparse
 import os
+from pathlib import Path
 
 import torch
 
-from cosmos1.models.diffusion.inference.inference_utils import add_common_arguments, validate_args
+
+import torch
+
+from cosmos1.models.diffusion.inference.inference_utils import add_common_arguments, select_output_frames, validate_args
 from cosmos1.models.diffusion.inference.world_generation_pipeline import DiffusionText2WorldGenerationPipeline
 from cosmos1.utils import log, misc
 from cosmos1.utils.io import read_prompts_from_file, save_video
 
-from event_simu import event_sim
-from event2video import E2VID
+from cosmos1.models.diffusion.inference.event_simu import SimulationConfig, event_sim
+from cosmos1.models.diffusion.inference.event2video import E2VID
 
 torch.enable_grad(False)
 
@@ -34,6 +38,13 @@ def parse_arguments() -> argparse.Namespace:
     # Add common arguments
     add_common_arguments(parser)
 
+    parser.add_argument(
+        "--rife-dir",
+        type=Path,
+        default=SimulationConfig.rife_dir,
+        help="ECCV2022-RIFE",
+    )
+    parser.add_argument("--interpolation", choices=("rife", "none"), default=SimulationConfig.interpolation)
     # Add text2world specific arguments
     parser.add_argument(
         "--diffusion_transformer_dir",
@@ -112,7 +123,7 @@ def demo(cfg):
         seed=cfg.seed,
     )
 
-    # Handle multiple prompts if prompt file is provided    
+    # Handle multiple prompts if prompt file is provided
     if cfg.batch_input_path:
         log.info(f"Reading batch inputs from path: {args.batch_input_path}")
         prompts = read_prompts_from_file(cfg.batch_input_path)
@@ -133,27 +144,33 @@ def demo(cfg):
             log.critical("Guardrail blocked text2world generation.")
             continue
         video, prompt = generated_output
+        video = select_output_frames(video, cfg.num_output_frames, cfg.output_frame_mode)
 
-        save_path = ""
         if cfg.batch_input_path:
             save_path = os.path.join(cfg.video_save_folder, str(i))
             video_save_path = os.path.join(save_path, "video.mp4")
             event_save_path = os.path.join(save_path, "event.mp4")
+            event_data_save_path = os.path.join(save_path, "events")
             prompt_save_path = os.path.join(save_path, "prompt.txt")
-            if not os.path.exists(save_path):
-                os.mkdir(save_path)
         else:
+            save_path = os.path.join(cfg.video_save_folder, f"{cfg.video_save_name}_events")
             video_save_path = os.path.join(cfg.video_save_folder, f"{cfg.video_save_name}.mp4")
-            event_save_path = os.path.join(cfg.video_save_folder, f"{cfg.video_save_name}_event.mp4")
+            event_save_path = os.path.join(save_path, f"{cfg.video_save_name}_event.mp4")
+            event_data_save_path = os.path.join(save_path, f"{cfg.video_save_name}_events")
             prompt_save_path = os.path.join(cfg.video_save_folder, f"{cfg.video_save_name}.txt")
 
+        config = SimulationConfig(
+            interpolation=cfg.interpolation,
+            rife_dir=cfg.rife_dir,
+            seed=cfg.seed + i,
+        )
 
 
-        #---------------------------EVENT SIMULATION START-------------------------------
-        time_bin = 0.01
-        event_sim(video, cfg.fps, time_bin, save_path) # event simulation
-        E2VID(save_path, event_save_path) # event-to-video conversion
-        #---------------------------EVENT SIMULATION END  -------------------------------
+        #---------------------------EVENT SIMULATION -------------------------------#
+        event_sim(video, cfg.fps, save_path=event_data_save_path, config=config)
+        # -------------------------EVENT VISUALIZATION -----------------------------#
+        E2VID(event_data_save_path, event_save_path, height=video.shape[1], width=video.shape[2], fps=cfg.fps)
+        #---------------------------------------------------------------------------#
         # Save video
         save_video(
             video=video,
@@ -169,7 +186,10 @@ def demo(cfg):
             f.write(prompt.encode("utf-8"))
 
         log.info(f"Saved video to {video_save_path}")
+        log.info(f"Saved event data to {event_data_save_path}")
+        log.info(f"Saved event preview to {event_save_path}")
         log.info(f"Saved prompt to {prompt_save_path}")
+
 
 
 if __name__ == "__main__":
